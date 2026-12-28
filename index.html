@@ -36,6 +36,10 @@ header{display:flex;justify-content:space-between;align-items:center;gap:8px;pad
 .btn.sm{padding:5px 10px;font-size:13px}.btn.del{color:var(--bad)}
 .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:10px}
 .hero{border-width:2px}
+.thermo{display:grid;grid-template-columns:54px 1fr;grid-template-rows:1fr auto;column-gap:14px;margin-top:10px}
+.tube{justify-self:center;width:22px;min-height:150px;height:100%;background:var(--soft);border:2px solid var(--line);border-radius:12px 12px 0 0;display:flex;flex-direction:column;justify-content:flex-end;overflow:hidden}
+.tube i{display:block}.bulb{grid-row:2;width:54px;height:54px;border-radius:50%;display:grid;place-items:center;color:var(--card);font-size:17px}
+.side{grid-column:2;grid-row:1/3;min-width:0}.chk{font-size:13.5px}
 .hero .big{font-size:44px;font-weight:800;letter-spacing:-1.5px;line-height:1.1;font-variant-numeric:tabular-nums}
 .good{border-color:var(--good)}.warn{border-color:var(--warn)}.bad{border-color:var(--bad)}
 .tg{color:var(--good)}.tw{color:var(--warn)}.tb{color:var(--bad)}
@@ -80,21 +84,12 @@ th,td{text-align:right;padding:7px 6px;border-bottom:1px solid var(--line);white
 th:first-child,td:first-child{text-align:left;white-space:normal}
 @media(max-width:420px){table{font-size:12.5px}th,td{padding:6px 3px}}
 #lock{min-height:100vh;display:grid;place-items:center;padding:20px}
-#lock form{width:min(340px,100%);text-align:center}
 #toast{position:fixed;left:50%;top:12px;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:9px 16px;border-radius:10px;z-index:20;max-width:90vw;display:none}
 [hidden]{display:none!important}
 </style>
 </head>
 <body>
-<div id="lock">
-  <form id="lockForm" class="card">
-    <div style="font-size:40px">🔒</div><h1>Mi Dinero Claro</h1>
-    <label class="f" for="pw">Clave de acceso</label>
-    <input id="pw" type="password" autocomplete="current-password" required>
-    <p id="pwErr" class="tb" role="alert" style="margin-top:8px"></p>
-    <button class="btn pri" style="width:100%;margin-top:10px">Entrar</button>
-  </form>
-</div>
+<div id="lock"></div>
 
 <div id="app" hidden>
   <div class="wrap">
@@ -109,7 +104,7 @@ th:first-child,td:first-child{text-align:left;white-space:normal}
 
 <script>
 'use strict';
-const KEY='mi_dinero_claro_v1',SES='mdc_ok';
+const KEY='mi_dinero_claro_v1';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num=v=>Number.isFinite(+v)?+v:0, pos=v=>Math.max(0,num(v)), r2=v=>Math.round(v*100)/100;
@@ -147,7 +142,8 @@ function normalize(o){
 }
 const store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v);return true}catch(e){return false}}};
 let S;try{S=normalize(JSON.parse(store.get(KEY)||'null'))}catch(e){S=blank()}
-const save=()=>{if(!store.set(KEY,JSON.stringify(S)))toast('Este navegador no permite guardar. Exporta un respaldo antes de cerrar.')};
+const persist=()=>{if(!store.set(KEY,JSON.stringify(S)))toast('Este navegador no permite guardar. Exporta un respaldo antes de cerrar.')};
+const save=()=>{S.dirty=true;S.rev=(S.rev||0)+1;persist();window.scheduleSync?.()};
 const money=n=>(n<-0.004?'-':'')+esc(S.cur)+Math.abs(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
 const debt=id=>S.debts.find(d=>d.id===id);
 
@@ -269,9 +265,17 @@ function payRows(s){
   [...s.bills,...billsIn({start:s.p.end,end:addDays(today(),11)})].filter(x=>!x.paid).forEach(x=>rows.push({due:x.due,id:x.b.id,bill:x,name:x.b.name}));
   return rows.sort((a,b)=>a.due-b.due);
 }
+function thermo(s,have,late){
+  const saving=S.goals.some(g=>g.saved>0)||s.save>0;
+  const checks=[[!late,'Sin pagos vencidos','Tienes pagos vencidos',30],[s.margin>=Math.max(0,s.start*.1),'Tu margen alcanza',s.margin<0?'No te alcanza hasta el próximo pago':'Te queda menos del 10%',30],
+    [s.leftToday>=0&&s.margin>=0,'Hoy no te has pasado','Hoy no hay espacio para gastar más',20],[saving,'Estás ahorrando','Todavía no apartas ahorro',20]];
+  let score=sum(checks,c=>c[0]?c[3]:0);if(late||s.margin<0)score=Math.min(score,40);
+  const[cls,word]=!have?['warn','Falta tu salario']:score>=90?['good','Sano']:score>=50?['warn','Cuidado']:['bad','En peligro'];
+  return {score,cls,word,checks};
+}
 function home(){
   const s=summary(),rows=payRows(s),have=netMonthly()>0;
-  let h=S.sample?`<div class="card warn"><b>Estás viendo datos de ejemplo.</b> No son tuyos. ${btn('wipe','Empezar con mis datos')}</div>`:'';
+  let h=accountBanner()+(S.sample?`<div class="card warn"><b>Estás viendo datos de ejemplo.</b> No son tuyos. ${btn('wipe','Empezar con mis datos')}</div>`:'');
   if(!have||!S.debts.length||(!S.bills.length&&!S.moves.length)){
     const step=(ok,t,a)=>`<div class="item row"><span>${ok?'✅':'⬜'} ${t}</span>${ok?'':a}</div>`;
     h+=`<div class="card"><h3>Empieza aquí · cada dato se escribe una sola vez</h3>
@@ -282,12 +286,14 @@ function home(){
   }
   if(!S.sample&&S.moves.length>=5&&(!S.lastBackup||diff(today(),parse(S.lastBackup))>=7))h+=`<div class="card warn">Tus datos solo están en este equipo. ${btn('export','Guardar respaldo','','pri')}</div>`;
   const overdue=rows.filter(r=>diff(r.due,today())<0),soon=rows.filter(r=>diff(r.due,today())>=0&&diff(r.due,today())<=3);
-  const [cls,word]=!have?['warn','Falta tu salario']:overdue.length?['bad','Tienes pagos vencidos']:s.margin<0?['bad','En rojo: no alcanza']:s.margin<s.start*.1?['warn','Margen ajustado']:['good','Vas bien'];
-  h+=`<section class="card hero ${cls}"><div class="row wr"><b>Tu margen de maniobra</b><span class="chip ${cls}">${word}</span></div>
-   <div class="big ${s.margin<0?'tb':''}">${have?money(s.margin):'—'}</div>
-   <small>Libre hasta tu próximo pago (${fd(s.p.end)}, ${s.p.left} d), ya apartados recibos, cuotas y ahorro.</small>
-   <div class="facts"><div><small>Puedes gastar hoy</small><b class="${s.leftToday<0?'tb':'tg'}">${have?money(s.leftToday):'—'}</b></div><div><small>Ritmo por día</small><b>${have?money(s.quota):'—'}</b></div></div>
-   ${btn('anchor',s.anchored?'✏️ Corregir mi dinero real':'¿Cuánto dinero tienes hoy? Ajustar')}</section>`;
+  const t=thermo(s,have,overdue.length),saved=sum(S.goals,g=>g.saved),debtTot=sum(S.debts,d=>d.bal),used=s.quota>0?Math.min(100,(s.quota-s.leftToday)/s.quota*100):s.sToday>0?100:0;
+  h+=`<section class="card hero ${t.cls}"><div class="row wr"><b>Termómetro financiero</b><span class="chip ${t.cls}">${t.word}</span></div>
+   <div class="thermo"><div class="tube" role="img" aria-label="Salud financiera ${have?t.score+' de 100':'sin datos'}"><i style="height:${have?t.score:0}%;background:var(--${t.cls})"></i></div><b class="bulb" style="background:var(--${t.cls})">${have?t.score:'?'}</b>
+   <div class="side"><small>Mi margen de maniobra</small><div class="big ${s.margin<0?'tb':''}">${have?money(s.margin):'—'}</div><small>hasta tu próximo pago (${fd(s.p.end)}, ${s.p.left} d)</small>
+   ${have?t.checks.map(c=>`<div class="chk"><span class="${c[0]?'tg':'tb'}">${c[0]?'✓':'✗'}</span> ${c[0]?c[1]:c[2]}</div>`).join(''):'<div class="chk">Agrega tu salario para medir.</div>'}</div></div>
+   ${have?`<div class="row" style="margin-top:8px"><span>Hoy puedes gastar</span><b class="${s.leftToday<0?'tb':'tg'}">${money(s.leftToday)}</b></div><div class="bar"><i style="width:${used}%;background:var(--${used>=100?'bad':used>75?'warn':'good'})"></i></div><small>Límite de hoy ${money(s.quota)}</small>`:''}
+   <div class="facts"><div><small>Ahorrado</small><b class="tg">${money(saved)}</b></div><div><small>Debo</small><b class="${debtTot?'tb':''}">${money(debtTot)}</b></div><div><small>Ahorro menos deuda</small><b class="${saved-debtTot<0?'tb':'tg'}">${money(saved-debtTot)}</b></div></div>
+   <div class="row wr" style="justify-content:flex-start">${S.goals.length?btn('save','🐷 Apartar ahorro',S.goals[0].id,'pri'):btn('goal','🐷 Crear meta de ahorro','','pri')}${btn('anchor',s.anchored?'Corregir mi dinero real':'¿Cuánto dinero tienes hoy?')}</div></section>`;
   const dif=s.sToday-s.sYest,week=[...Array(7)].map((_,i)=>{const d=addDays(today(),i-6);return {d,v:s.day(d)}}),mx=Math.max(1,...week.map(w=>w.v));
   h+=`<section class="card"><div class="row wr"><h3>Hoy vs. ayer</h3><span class="chip ${dif>0?'bad':dif<0?'good':''}">${dif>0?'▲ '+money(dif)+' más que ayer':dif<0?'▼ '+money(-dif)+' menos que ayer':'Igual que ayer'}</span></div>
    <div class="facts"><div><small>Gastado hoy</small><b>${money(s.sToday)}</b></div><div><small>Gastado ayer</small><b>${money(s.sYest)}</b></div></div>
@@ -375,13 +381,13 @@ function moreView(){
   <h2>Lista de espera de 48 horas</h2><div class="card">${S.wait.map(w=>{const left=48-(Date.now()-w.ts)/36e5;return `<div class="item"><div class="row"><span>${esc(w.desc)} · ${money(w.amt)}<br><small>${left>0?'Faltan '+Math.ceil(left)+' h':'Ya pasaron 48 h: ¿lo sigues queriendo?'}</small></span>${btn('resist','Ya no 💪',w.id)}</div></div>`}).join('')||'<p class="mute">Vacía.</p>'}
    <small>Compras que resististe: ${S.resisted.length} · ${money(sum(S.resisted,r=>r.amt))} sin gastar.</small></div>
   <h2>Constancia: abonos por mes</h2><div class="card"><div class="opts">${months.map(([n,v])=>`<span class="chip ${v?'good':''}">${v?'🔥':'○'} ${n} ${v?money(v):''}</span>`).join('')}</div></div>
-  <h2>Datos y seguridad</h2><div class="card"><div class="row wr" style="justify-content:flex-start">${btn('export','⬇️ Guardar respaldo','','pri')}${btn('import','⬆️ Importar respaldo')}${btn('ics','📅 Recordatorios de pago')}${btn('pass','Cambiar clave')}${btn('cur','Moneda')}${btn('sample','Datos de ejemplo')}${btn('wipe','Borrar todo','','del')}</div>
-  <p class="mute" style="margin-top:10px"><small>Tus datos quedan solo en este navegador y este equipo. La clave evita miradas casuales, pero no cifra la información. No anotes números completos de tarjeta.</small></p></div>`;
+  <h2>Datos y seguridad</h2><div class="card"><div class="row wr" style="justify-content:flex-start">${btn('export','⬇️ Guardar respaldo','','pri')}${btn('import','⬆️ Importar respaldo')}${btn('ics','📅 Recordatorios de pago')}${btn('pass','Cambiar contraseña')}${btn('cur','Moneda')}${btn('sample','Datos de ejemplo')}${btn('wipe','Borrar todo','','del')}</div>
+  <p class="mute" style="margin-top:10px"><small>${ACC?.uid?'Cuenta: '+esc(ACC.email)+' · '+esc(ACC.phone||'')+'. Tus datos se copian a la nube; quien administra la app puede tener acceso técnico a ellos.':'Tus datos quedan solo en este equipo. La clave no cifra la información.'} No anotes números completos de tarjeta.</small></p></div>`;
 }
 function render(){
   $('#main').innerHTML=({home,moves:movesView,debts:debtsView,plan:planView,more:moreView}[S.tab]||home)();
   $('#nav').innerHTML=TABS.map(([id,i,t])=>`<button data-a="tab" data-id="${id}" class="${S.tab===id?'on':''}"><span>${i}</span>${t}</button>`).join('');
-  $('#sub').textContent=today().toLocaleDateString('es-SV',{weekday:'long',day:'numeric',month:'long'});
+  $('#sub').innerHTML=esc(today().toLocaleDateString('es-SV',{weekday:'long',day:'numeric',month:'long'}))+' <span id="sync">'+(ACC?.uid?syncState:'')+'</span>';
 }
 const commit=()=>{save();render()};
 
@@ -505,7 +511,7 @@ const same=(list,name)=>list.find(x=>x.name.trim().toLowerCase()===String(name).
 /* Convierte respaldos de "Mis Tarjetas" y "FinanzasPro" y los une sin duplicar (por nombre) */
 function merge(o){
   const st=o&&o.state?o.state:o;if(!st||typeof st!=='object')throw 0;
-  if(st.v===1&&st.inc){S=Object.assign(normalize(st),{pass:S.pass,sample:false});return 'Respaldo restaurado'}
+  if(st.v===1&&st.inc){S=Object.assign(normalize(st),{pass:S.pass,sample:false,owner:S.owner,base:S.base,contact:S.contact});return 'Respaldo restaurado'}
   if(S.sample){const p=S.pass;S=blank();S.pass=p}
   const since=iso(today()),addDebt=d=>{const e=same(S.debts,d.name);if(e)return e.id;d.id=uid();S.debts.push(Object.assign({since,limit:0,frozen:false},d));return d.id};
   const addBill=(name,amt,day)=>{if(amt>0&&!same(S.bills,name))S.bills.push({id:uid(),name,amt:pos(amt),day,since})};
@@ -568,7 +574,7 @@ document.addEventListener('click',e=>{
       const d=debt(R.ref),b=S.bills.find(x=>x.id===R.ref);if(!R.amt){if(d){const i=info(d);R.amt=String(r2(i.full||Math.min(d.minVal,d.bal)))}else if(b)R.amt=String(b.amt)}}
     return drawReg()}
   const b=e.target.closest('[data-a]');if(!b)return;const a=b.dataset.a,id=b.dataset.id||undefined;
-  if(a==='tab'){S.tab=id;commit();scrollTo(0,0)}
+  if(a==='tab'){S.tab=id;persist();render();scrollTo(0,0)}
   else if(a==='close')close();
   else if(a==='logout')lock();
   else if(a==='reg')register();
@@ -583,21 +589,15 @@ document.addEventListener('click',e=>{
   else if(a==='export'){const c=Object.assign({},S);delete c.pass;saveFile('mi-dinero-respaldo-'+iso(today())+'.json',JSON.stringify(c,null,2),'application/json').then(ok=>{if(ok!==false){S.lastBackup=iso(today());commit()}})}
   else if(a==='import')importFile();
   else if(a==='ics')ics();
-  else if(a==='sample'){const go=()=>{sample();S.tab='home';commit()};(S.debts.length||S.moves.length)&&!S.sample?ask('Esto REEMPLAZA tus datos por un ejemplo. Guarda un respaldo antes. ¿Continuar?',go):go()}
-  else if(a==='wipe')ask('¿Borrar todos los datos de esta app?',()=>{const p=S.pass;S=blank();S.pass=p;commit()});
+  else if(a==='sample'){if(ACC?.uid||S.owner)return toast('El ejemplo no está disponible con una cuenta, para no tocar tus datos.');const go=()=>{sample();S.tab='home';commit()};(S.debts.length||S.moves.length)&&!S.sample?ask('Esto REEMPLAZA tus datos por un ejemplo. Guarda un respaldo antes. ¿Continuar?',go):go()}
+  else if(a==='wipe')ask(ACC?.uid?'¿Borrar todos tus datos, también los de la nube?':'¿Borrar todos los datos de esta app?',()=>{const{pass,owner,base,contact}=S;S=Object.assign(blank(),{pass,owner,base,contact});commit()});
   else if(F[a])F[a](id);
 });
-function lock(){try{sessionStorage.removeItem(SES)}catch(e){}if(dlg.open)close();$('#app').hidden=true;$('#main').innerHTML='';$('#lock').hidden=false;$('#pw').value='';$('#pwErr').textContent=''}
-function enter(){try{sessionStorage.setItem(SES,'1')}catch(e){}$('#lock').hidden=true;$('#app').hidden=false;render();offerOld()}
-$('#lockForm').addEventListener('submit',e=>{e.preventDefault();if($('#pw').value===S.pass){$('#pw').value='';enter()}else $('#pwErr').textContent='Clave incorrecta'});
-let idle=Date.now();
-['click','keydown','touchstart'].forEach(n=>addEventListener(n,()=>idle=Date.now(),{passive:true}));
-setInterval(()=>{if(!$('#app').hidden&&Date.now()-idle>6e5)lock()},30000);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!$('#app').hidden&&!dlg.open)render()});
-try{if(sessionStorage.getItem(SES))enter()}catch(e){}
 /* app instalable y sin conexión (solo cuando está publicada en la web) */
 if('serviceWorker' in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('./sw.js').catch(()=>{});
 navigator.storage?.persist?.().catch(()=>{});
 </script>
+<script src="./config.js"></script>
+<script src="./cuenta.js"></script>
 </body>
 </html>
