@@ -106,7 +106,7 @@ async function useAccount(j,email,pw,phone){
   saveAcc();claim(ACC.uid);
   if(!ACC.phone){try{ACC.phone=(await cloudGet())?.phone||'';saveAcc()}catch(e){}}
 }
-async function register(email,phone,pw){
+async function signUp(email,phone,pw){
   const j=await authCall('signUp',{email,password:pw,returnSecureToken:true});
   await useAccount(j,email,pw,phone);
   S.dirty=true;persist();
@@ -146,7 +146,7 @@ function authView(mode){
     button.disabled=true;msg('Un momento…',true);
     try{
       if(mode==='forgot'){await authCall('sendOobCode',{requestType:'PASSWORD_RESET',email});msg('Si existe una cuenta con ese correo, te llegará un enlace para cambiar la contraseña. Revisa también el spam.',true)}
-      else if(mode==='register'){const bad=checkNew({email,phone:v('ph'),pw,pw2:v('pw2')});if(bad)msg(bad);else{await register(email,cleanPhone(v('ph')),pw);return enter(true)}}
+      else if(mode==='register'){const bad=checkNew({email,phone:v('ph'),pw,pw2:v('pw2')});if(bad)msg(bad);else{await signUp(email,cleanPhone(v('ph')),pw);return enter(true)}}
       else{
         try{const j=await authCall('signInWithPassword',{email,password:pw,returnSecureToken:true});await useAccount(j,email,pw);return enter(true)}
         catch(err){
@@ -173,7 +173,7 @@ F.complete=()=>{
     o.email=o.email.toLowerCase();const bad=checkNew(o);if(bad){toast(bad);return false}
     if(!CLOUD){S.contact={email:o.email,phone:cleanPhone(o.phone)};return}
     toast('Creando tu cuenta…');
-    register(o.email,cleanPhone(o.phone),o.pw).then(()=>{close();enter(true);toast('Cuenta creada. Revisa tu correo para verificarlo.')}).catch(e=>toast(errText(e)));
+    signUp(o.email,cleanPhone(o.phone),o.pw).then(()=>{close();enter(true);toast('Cuenta creada. Revisa tu correo para verificarlo.')}).catch(e=>toast(errText(e)));
     return false;
   });
 };
